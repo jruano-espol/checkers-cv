@@ -3,10 +3,14 @@ import time
 import threading
 
 import cv2
+import numpy as np
+import numpy.typing as npt
 import sdl3
 
-#URL = "http://192.168.100.12:8080/video"
-URL = "http://100.69.173.166:8080/video"
+from board_finder import BoardFinder
+
+URL = "http://192.168.100.12:8080/video"
+#URL = "http://100.69.173.166:8080/video"
 WINDOW_TITLE = b"Checkers"
 LOGICAL_WINDOW_W = 640*2
 LOGICAL_WINDOW_H = 480
@@ -64,7 +68,7 @@ class AsyncVideoCaptureConnector:
                 self.failed = True
             return
         capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        ret, frame = capture.read()
+        ret, first_frame = capture.read()
         if not ret:
             capture.release()
             with self.lock:
@@ -73,7 +77,7 @@ class AsyncVideoCaptureConnector:
             return
         with self.lock:
             self.capture = capture
-            self.first_frame = frame
+            self.first_frame = first_frame
             self.connecting = False
             self.failed = False
 
@@ -87,9 +91,26 @@ class AsyncVideoCaptureConnector:
             return result
 
 
-def create_video_texture(renderer, width, height):
-    # NOTE: The format here is VERY important. Don't fucking change it. It must match OpenCV's format, which is apparently BGR 24-bit.
+def create_video_texture(renderer: sdl3.SDL_Renderer, width: int, height: int):
+    # NOTE: The format here is VERY important. Don't change it. It must match OpenCV's format, which is apparently BGR 24-bit.
     return sdl3.SDL_CreateTexture(renderer, sdl3.SDL_PIXELFORMAT_BGR24, sdl3.SDL_TEXTUREACCESS_STREAMING, width, height)
+
+
+def get_channel_count(image: npt.ArrayLike):
+    return image.shape[-1] if image.ndim == 3 else 1
+
+
+def update_texture_with_image(texture: sdl3.LP_SDL_Texture, image: npt.ArrayLike):
+    _, width = image.shape[:2]
+    channels = get_channel_count(image)
+    sdl3.SDL_UpdateTexture(texture, None, image.ctypes.data, width * channels)
+
+
+def texture_from_image(renderer: sdl3.SDL_Renderer, image: npt.ArrayLike):
+    height, width = image.shape[:2]
+    tex = create_video_texture(renderer, width, height)
+    update_texture_with_image(tex, image)
+    return tex
 
 
 def main():
@@ -108,6 +129,7 @@ def main():
     first_frame_height = 0
     video_capture = None
     video_texture = None
+    board_finder = BoardFinder()
 
     should_close_app = False
     event = sdl3.SDL_Event()
@@ -134,8 +156,7 @@ def main():
             first_frame_height, first_frame_width = first_frame.shape[:2]
             if video_texture != None:
                 sdl3.SDL_DestroyTexture(video_texture)
-            video_texture = create_video_texture(renderer, first_frame_width, first_frame_height)
-            sdl3.SDL_UpdateTexture(video_texture, None, first_frame.ctypes.data, first_frame_width * 3)
+            video_texture = texture_from_image(renderer, first_frame)
 
         if video_capture != None:
             ret, frame = video_capture.read()
@@ -147,7 +168,11 @@ def main():
                 assert(video_texture != None)
                 assert(frame_width == first_frame_width)
                 assert(frame_height == first_frame_height)
-                sdl3.SDL_UpdateTexture(video_texture, None, frame.ctypes.data, frame_width * 3)
+                update_texture_with_image(video_texture, frame)
+                board_finder.update(frame)
+                frame_roi = board_finder.get_frame_roi()
+                if frame_roi is not None:
+                    cv2.imshow('ROI', frame_roi)
 
         sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.0, 0.0, 0.0, 1.0)
         sdl3.SDL_RenderClear(renderer)
