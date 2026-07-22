@@ -8,6 +8,8 @@ import numpy.typing as npt
 import sdl3
 
 from board_finder import BoardFinder
+from square_solver import SquareSolver
+
 
 URL = "http://192.168.100.12:8080/video"
 #URL = "http://100.69.173.166:8080/video"
@@ -130,6 +132,7 @@ def main():
     video_capture = None
     video_texture = None
     board_finder = BoardFinder()
+    square_solver = SquareSolver()
 
     should_close_app = False
     event = sdl3.SDL_Event()
@@ -170,9 +173,8 @@ def main():
                 assert(frame_height == first_frame_height)
                 update_texture_with_image(video_texture, frame)
                 board_finder.update(frame)
-                frame_roi = board_finder.get_frame_roi()
-                if frame_roi is not None:
-                    cv2.imshow('ROI', frame_roi)
+                square_solver.update(board_finder)
+                square_solver.show_debug_image()
 
         sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.0, 0.0, 0.0, 1.0)
         sdl3.SDL_RenderClear(renderer)
@@ -218,6 +220,7 @@ def main():
     sdl3.SDL_DestroyWindow(window)
 
     sdl3.SDL_Quit()
+
 
 if __name__ == "__main__":
     main()

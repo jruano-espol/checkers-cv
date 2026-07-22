@@ -1,11 +1,13 @@
-import cv2
-import numpy.typing as npt
-import numpy as np
 import time
 import threading
 
+import cv2
+import cv2.typing as cv2t
+import numpy.typing as npt
+import numpy as np
 
-def order_points(input_pts: npt.ArrayLike):
+
+def order_points(input_pts: cv2t.MatLike):
     pts = np.asarray(input_pts, dtype=np.float32)
     center = pts.mean(axis=0)
     angles = np.arctan2(pts[:, 1] - center[1], pts[:, 0] - center[0])
@@ -23,7 +25,7 @@ def order_points(input_pts: npt.ArrayLike):
     return pts
 
 
-def get_ordered_points_dsize(ordered_pts: npt.ArrayLike) -> tuple[int, int]:
+def get_ordered_points_dsize(ordered_pts: cv2t.MatLike) -> tuple[int, int]:
     tl, tr, br, bl = ordered_pts
 
     width_a = np.linalg.norm(br - bl)
@@ -37,7 +39,7 @@ def get_ordered_points_dsize(ordered_pts: npt.ArrayLike) -> tuple[int, int]:
     return max_width, max_height
 
 
-def correct_perspective(img: npt.ArrayLike, pts: npt.ArrayLike, threshold: int = 0) -> npt.ArrayLike:
+def correct_perspective(img: cv2t.MatLike, pts: cv2t.MatLike, threshold: int = 0) -> cv2t.MatLike:
     assert len(pts) == 4
     src_pts = order_points(pts)
     width, height = get_ordered_points_dsize(src_pts)
@@ -53,27 +55,30 @@ def correct_perspective(img: npt.ArrayLike, pts: npt.ArrayLike, threshold: int =
 
 
 PROCESS_INTERVAL_SECONDS = 0.1
-OUTPUT_IMG_SCALE = 0.25
+OUTPUT_IMG_SCALE = 0.5
 
 
 class BoardFinder:
     lock: threading.Lock = threading.Lock()
     processing: bool = False
     last_update_time: float = 0
-    frame_roi: npt.ArrayLike|None = None
+    frame_roi: cv2t.MatLike|None = None
 
-    def update(self, frame: npt.NDArray[np.uint32]):
+    def update(self, frame: npt.NDArray[np.uint32], spawn_thread=True):
         current_time = time.time()
         if current_time - self.last_update_time >= PROCESS_INTERVAL_SECONDS:
             with self.lock:
                 if self.processing:
                     return
                 self.processing = True
-            thread = threading.Thread(target=self._process, args=(frame,), daemon=True)
-            thread.start()
+            if spawn_thread:
+                thread = threading.Thread(target=self._process, args=(frame,), daemon=True)
+                thread.start()
+            else:
+                self._process(frame)
             self.last_update_time = current_time
     
-    def get_frame_roi(self) -> npt.ArrayLike|None:
+    def get_frame_roi(self) -> cv2t.MatLike|None:
         with self.lock:
             return self.frame_roi
 
@@ -82,7 +87,7 @@ class BoardFinder:
         frame_blurred = cv2.GaussianBlur(frame_gray, (5, 5), 0)
         _, frame_otsu = cv2.threshold(frame_blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
-        max_region: tuple[float, npt.ArrayLike|None] = (0, None)
+        max_region: tuple[float, cv2t.MatLike|None] = (0, None)
         contours, _ = cv2.findContours(frame_otsu, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             area = cv2.contourArea(contour)
