@@ -12,7 +12,7 @@ from square_solver import SquareSolver
 
 
 URL = "http://192.168.100.12:8080/video"
-#URL = "http://100.69.173.166:8080/video"
+
 WINDOW_TITLE = b"Checkers"
 LOGICAL_WINDOW_W = 640*2
 LOGICAL_WINDOW_H = 480

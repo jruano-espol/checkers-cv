@@ -1,5 +1,5 @@
-import time
 import threading
+import time
 
 import cv2
 import cv2.typing as cv2t
@@ -25,7 +25,7 @@ def get_cropped_without_border(img: cv2t.MatLike, border_size_x: float, border_s
     return img[by:h-by*2, bx:w-bx*2]
 
 
-def get_debug_image(board_img: cv2t.MatLike, rect_matrix: list[list[cv2t.Rect]]) -> cv2t.MatLike:
+def get_debug_image(board_img: cv2t.MatLike, rect_matrix: list[list[cv2t.Rect]], square_rects: list[cv2t.Rect]) -> cv2t.MatLike:
     img_debug = board_img.copy()
     rect_number = 0
     for row in rect_matrix:
@@ -33,7 +33,13 @@ def get_debug_image(board_img: cv2t.MatLike, rect_matrix: list[list[cv2t.Rect]])
             x, y, w, h = rect
             center = get_rect_center(rect)
             cv2.putText(img_debug, str(rect_number), center, cv2.FONT_HERSHEY_DUPLEX, fontScale=0.25, color=(125, 246, 55), thickness=1)
-            cv2.rectangle(img_debug, (x, y), (x + w, y + h), (255, 0, 0), 1)
+            cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (255, 0, 0), 1)
+            rect_number += 1
+    rect_number = 0
+    for rect in square_rects:
+            x, y, w, h = rect
+            center = get_rect_center(rect)
+            cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (0, 255, 0), 2)
             rect_number += 1
     return img_debug
 
@@ -49,6 +55,7 @@ class SquareSolver:
     last_update_time: float = 0
     board_img: cv2t.MatLike|None = None
     rect_matrix: list[list[cv2t.Rect]]|None = None
+    square_rects: list[cv2t.Rect]|None = None
 
     def update(self, board_finder: BoardFinder, spawn_thread=True):
         current_time = time.time()
@@ -70,8 +77,9 @@ class SquareSolver:
     def _failed_processing(self) -> None:
         with self.lock:
             self.processing = False
-            self.rect_matrix = None
             self.board_img = None
+            self.rect_matrix = None
+            self.square_rects = None
 
     def _process(self, board_img: npt.NDArray[np.uint32]):
         board_img = get_cropped_without_border(board_img, 0.02, 0.02)
@@ -101,42 +109,35 @@ class SquareSolver:
         contours, _ = cv2.findContours(img_erosion, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             area = cv2.contourArea(contour)
-            if 0.4 < area / ideal_square_area < 1.2:
+            if 0.7 < area / ideal_square_area < 1.2:
                 rect = cv2.boundingRect(contour)
                 square_rects.append(rect)
-        
-        if len(square_rects) != BOARD_SIZE:
+
+        if len(square_rects) < BOARD_CELLS_PER_AXIS * 2:
             return self._failed_processing()
 
-        square_rects.sort(key=lambda rect: rect[1])        
-        ideal_square_height = height / BOARD_CELLS_PER_AXIS
-        rows = []
-        for rect in square_rects:
-            if len(rows) > 0 and len(rows[-1]) > 0 and abs(rows[-1][0][1] - rect[1]) < ideal_square_height // 2:
-                rows[-1].append(rect)
-            else:
-                rows.append([rect])
-        if len(rows) != BOARD_CELLS_PER_AXIS:
-            return self._failed_processing()
-        for row in rows:
-            if len(row) != BOARD_CELLS_PER_AXIS:
-                return self._failed_processing()
-            row.sort(key=lambda rect: rect[0])
+        rect_matrix = [[(0, 0, 0, 0)] * BOARD_CELLS_PER_AXIS for _ in range(BOARD_CELLS_PER_AXIS)]
+        w, h = width / BOARD_CELLS_PER_AXIS, height / BOARD_CELLS_PER_AXIS
+        rects_offset = (width * 0.01, height * 0.01)
+        for y in range(0, BOARD_CELLS_PER_AXIS):
+            for x in range(0, BOARD_CELLS_PER_AXIS):
+                rect_matrix[y][x] = (x * w + rects_offset[0], y * h + rects_offset[1], w, h)
 
         with self.lock:
             self.processing = False
-            self.rect_matrix = rows
             self.board_img = board_img
+            self.rect_matrix = rect_matrix
+            self.square_rects = square_rects
     
     def get_results(self) -> tuple[cv2t.MatLike, list[list[cv2t.Rect]]]|None:
         with self.lock:
             if self.board_img is None or self.rect_matrix is None:
                 return None
-            return (self.board_img, self.rect_matrix)
+            return (self.board_img, self.rect_matrix, self.square_rects)
     
     def show_debug_image(self):
         results = self.get_results()
         if results is not None:
-            board_img, rect_matrix = results
-            img_debug = get_debug_image(board_img, rect_matrix)
+            board_img, rect_matrix, square_rects = results
+            img_debug = get_debug_image(board_img, rect_matrix, square_rects)
             cv2.imshow('squares', img_debug)
