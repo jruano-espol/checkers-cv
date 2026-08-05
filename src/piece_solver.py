@@ -41,6 +41,7 @@ def get_color(row: int, col: int, board_img: cv2t.MatLike, rect_matrix: npt.NDAr
 
 class PieceSolver:
     board = np.zeros((8, 8), dtype=np.uint8)
+    last_turn = np.zeros((8, 8), dtype=np.uint8)
 
     def update(self, square_solver: SquareSolver):
         results = square_solver.get_results()
@@ -49,4 +50,6 @@ class PieceSolver:
             for row, col in np.ndindex(self.board.shape[:2]):
                 color = get_color(row, col, board_img, rect_matrix)
                 self.board[row, col] = board_piece_from_color(color)
+            if np.any(self.board != self.last_turn):
+                self.last_turn[:] = self.board
     

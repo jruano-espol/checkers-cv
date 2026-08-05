@@ -3,8 +3,8 @@ import time
 
 import cv2
 import cv2.typing as cv2t
-import numpy.typing as npt
 import numpy as np
+import numpy.typing as npt
 
 from board_finder import BoardFinder
 
@@ -27,17 +27,15 @@ def get_cropped_without_border(img: cv2t.MatLike, border_size_x: float, border_s
 
 def get_debug_image(board_img: cv2t.MatLike, rect_matrix: npt.NDArray[np.int32], square_rects: list[cv2t.Rect]) -> cv2t.MatLike:
     img_debug = board_img.copy()
-    rect_number = 0
     for rect in rect_matrix.reshape(-1, 4):
         x, y, w, h = rect
         center = get_rect_center(rect)
-        cv2.putText(img_debug, str(rect_number), center, cv2.FONT_HERSHEY_DUPLEX, fontScale=0.25, color=(125, 246, 55), thickness=1)
         cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (255, 0, 0), 1)
-        rect_number += 1
     rect_number = 0
     for rect in square_rects:
             x, y, w, h = rect
             center = get_rect_center(rect)
+            cv2.putText(img_debug, str(rect_number), center, cv2.FONT_HERSHEY_DUPLEX, fontScale=0.25, color=(125, 246, 55), thickness=1)
             cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (0, 255, 0), 2)
             rect_number += 1
     return img_debug
@@ -56,7 +54,7 @@ class SquareSolver:
     rect_matrix: npt.NDArray[np.int32]|None = None
     square_rects: list[cv2t.Rect]|None = None
 
-    def update(self, board_finder: BoardFinder, spawn_thread=True):
+    def update(self, board_finder: BoardFinder, is_hand_on_screen: bool, spawn_thread=True):
         current_time = time.time()
         if current_time - self.last_update_time >= PROCESS_INTERVAL_SECONDS:
             frame_roi = board_finder.get_frame_roi()
@@ -67,10 +65,10 @@ class SquareSolver:
                     return
                 self.processing = True
             if spawn_thread:
-                thread = threading.Thread(target=self._process, args=(frame_roi,), daemon=True)
+                thread = threading.Thread(target=self._process, args=(frame_roi, is_hand_on_screen), daemon=True)
                 thread.start()
             else:
-                self._process(frame_roi)
+                self._process(frame_roi, is_hand_on_screen)
             self.last_update_time = current_time
     
     def _failed_processing(self) -> None:
@@ -80,7 +78,10 @@ class SquareSolver:
             self.rect_matrix = None
             self.square_rects = None
 
-    def _process(self, board_img: npt.NDArray[np.uint32]):
+    def _process(self, board_img: npt.NDArray[np.uint32], is_hand_on_screen: bool):
+        if is_hand_on_screen:
+            return self._failed_processing()
+
         board_img = get_cropped_without_border(board_img, 0.02, 0.02)
         height, width = board_img.shape[:2]
         img_area = width * height
@@ -97,7 +98,7 @@ class SquareSolver:
         lines = cv2.HoughLinesP(img_dilation, 1, np.pi/180, threshold=50, minLineLength=min_line_length, maxLineGap=10)
         if lines is not None:
             for line in lines:
-                x1, y1, x2, y2 = line[0]
+                x1, y1, x2, y2 = line
                 cv2.line(img_dilation, (x1, y1), (x2, y2), (255, 255, 255), 2)
         img_dilation_2 = cv2.dilate(img_dilation, kernel=np.ones((3, 3), np.uint8), iterations=3) 
         cv2.rectangle(img_dilation_2, (0, 0), (width, height), (255, 255, 255), 15)
