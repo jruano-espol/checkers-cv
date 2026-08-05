@@ -39,7 +39,7 @@ def get_ordered_points_dsize(ordered_pts: cv2t.MatLike) -> tuple[int, int]:
     return max_width, max_height
 
 
-def correct_perspective(img: cv2t.MatLike, pts: cv2t.MatLike, threshold: int = 0) -> cv2t.MatLike:
+def correct_perspective(img: cv2t.MatLike, pts: cv2t.MatLike, threshold: float = 0) -> cv2t.MatLike:
     assert len(pts) == 4
     src_pts = order_points(pts)
     width, height = get_ordered_points_dsize(src_pts)
@@ -64,7 +64,7 @@ class BoardFinder:
     last_update_time: float = 0
     frame_roi: cv2t.MatLike|None = None
 
-    def update(self, frame: npt.NDArray[np.uint32], spawn_thread=True):
+    def update(self, frame: cv2t.MatLike, spawn_thread=True):
         current_time = time.time()
         if current_time - self.last_update_time >= PROCESS_INTERVAL_SECONDS:
             with self.lock:
@@ -82,7 +82,7 @@ class BoardFinder:
         with self.lock:
             return self.frame_roi
 
-    def _process(self, frame: npt.NDArray[np.uint32]):
+    def _process(self, frame: cv2t.MatLike):
         frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         frame_blurred = cv2.GaussianBlur(frame_gray, (5, 5), 0)
         _, frame_otsu = cv2.threshold(frame_blurred, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)

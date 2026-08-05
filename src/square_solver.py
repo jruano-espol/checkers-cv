@@ -25,16 +25,15 @@ def get_cropped_without_border(img: cv2t.MatLike, border_size_x: float, border_s
     return img[by:h-by*2, bx:w-bx*2]
 
 
-def get_debug_image(board_img: cv2t.MatLike, rect_matrix: list[list[cv2t.Rect]], square_rects: list[cv2t.Rect]) -> cv2t.MatLike:
+def get_debug_image(board_img: cv2t.MatLike, rect_matrix: npt.NDArray[np.int32], square_rects: list[cv2t.Rect]) -> cv2t.MatLike:
     img_debug = board_img.copy()
     rect_number = 0
-    for row in rect_matrix:
-        for rect in row:
-            x, y, w, h = rect
-            center = get_rect_center(rect)
-            cv2.putText(img_debug, str(rect_number), center, cv2.FONT_HERSHEY_DUPLEX, fontScale=0.25, color=(125, 246, 55), thickness=1)
-            cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (255, 0, 0), 1)
-            rect_number += 1
+    for rect in rect_matrix.reshape(-1, 4):
+        x, y, w, h = rect
+        center = get_rect_center(rect)
+        cv2.putText(img_debug, str(rect_number), center, cv2.FONT_HERSHEY_DUPLEX, fontScale=0.25, color=(125, 246, 55), thickness=1)
+        cv2.rectangle(img_debug, (int(x), int(y)), (int(x) + int(w), int(y) + int(h)), (255, 0, 0), 1)
+        rect_number += 1
     rect_number = 0
     for rect in square_rects:
             x, y, w, h = rect
@@ -54,7 +53,7 @@ class SquareSolver:
     processing: bool = False
     last_update_time: float = 0
     board_img: cv2t.MatLike|None = None
-    rect_matrix: list[list[cv2t.Rect]]|None = None
+    rect_matrix: npt.NDArray[np.int32]|None = None
     square_rects: list[cv2t.Rect]|None = None
 
     def update(self, board_finder: BoardFinder, spawn_thread=True):
@@ -116,12 +115,12 @@ class SquareSolver:
         if len(square_rects) < BOARD_CELLS_PER_AXIS * 2:
             return self._failed_processing()
 
-        rect_matrix = [[(0, 0, 0, 0)] * BOARD_CELLS_PER_AXIS for _ in range(BOARD_CELLS_PER_AXIS)]
+        rect_matrix = np.empty((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS, 4), dtype=np.int32)
         w, h = width / BOARD_CELLS_PER_AXIS, height / BOARD_CELLS_PER_AXIS
         rects_offset = (width * 0.01, height * 0.01)
         for y in range(0, BOARD_CELLS_PER_AXIS):
             for x in range(0, BOARD_CELLS_PER_AXIS):
-                rect_matrix[y][x] = (x * w + rects_offset[0], y * h + rects_offset[1], w, h)
+                rect_matrix[y, x] = (x * w + rects_offset[0], y * h + rects_offset[1], w, h)
 
         with self.lock:
             self.processing = False
@@ -129,7 +128,7 @@ class SquareSolver:
             self.rect_matrix = rect_matrix
             self.square_rects = square_rects
     
-    def get_results(self) -> tuple[cv2t.MatLike, list[list[cv2t.Rect]]]|None:
+    def get_results(self):
         with self.lock:
             if self.board_img is None or self.rect_matrix is None:
                 return None
