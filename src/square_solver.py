@@ -49,7 +49,7 @@ BOARD_SIZE = BOARD_CELLS_PER_AXIS ** 2
 class SquareSolver:
     lock: threading.Lock = threading.Lock()
     processing: bool = False
-    last_update_time: float = 0
+    last_update_time: float = .0
     board_img: cv2t.MatLike|None = None
     rect_matrix: npt.NDArray[np.int32]|None = None
     square_rects: list[cv2t.Rect]|None = None

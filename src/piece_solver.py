@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import pprint
 
 import sdl3
 import cv2
@@ -18,6 +19,38 @@ class GridPoint:
     col: int
 
 
+# Piece Events
+# ------------------------------------------------------------------------ #
+
+
+# A piece that was moved from one location to another.
+@dataclass(frozen=True)
+class PieceMovement:
+    before: GridPoint
+    after: GridPoint
+
+
+# A piece that was removed from the board.
+@dataclass(frozen=True)
+class PieceRemoval:
+    point: GridPoint
+
+
+# A piece that was inserted in the board.
+@dataclass(frozen=True)
+class PieceAppearance:
+    point: GridPoint
+
+
+@dataclass
+class BoardDiff:
+    appearances: list[PieceAppearance]
+    removals: list[PieceRemoval]
+    movements: list[PieceMovement]
+
+
+# Piece data structure
+# ------------------------------------------------------------------------ #
 class BoardPiece:
     class Kind:
         EMPTY = 0
@@ -33,7 +66,7 @@ class BoardPiece:
         self.is_queen = is_queen
 
 
-def direction_from_piece_type(kind: np.uint8):
+def direction_from_piece_kind(kind: np.uint8):
     match kind:
         case BoardPiece.Kind.RED:
             return BoardPiece.Direction.UP
@@ -41,6 +74,16 @@ def direction_from_piece_type(kind: np.uint8):
             return BoardPiece.Direction.DOWN
         case _:
             return BoardPiece.Direction.INVALID
+
+
+def promotion_row_of(direction: int) -> int:
+    match direction:
+        case BoardPiece.Direction.UP:
+            return 0 # top row
+        case BoardPiece.Direction.DOWN:
+            return BOARD_CELLS_PER_AXIS - 1 # bottom row
+        case _:
+            return -1
 
 
 def board_piece_kind_from_color(bgr: tuple[int, int, int]):
@@ -70,9 +113,12 @@ def get_color(row: int, col: int, board_img: cv2t.MatLike, rect_matrix: npt.NDAr
     return board_img[y, x]
 
 
+# Board data structure
+# ------------------------------------------------------------------------ #
 class Board:
-    pieces = np.zeros((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS), np.uint8)
-    queens: set[GridPoint] = set()
+    def __init__(self):
+        self.pieces = np.zeros((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS), np.uint8)
+        self.queens: set[GridPoint] = set()
 
     def at(self, row: int, col: int):
         kind = self.pieces[row, col] 
@@ -80,28 +126,77 @@ class Board:
             return None
         return BoardPiece(kind, GridPoint(row, col) in self.queens)
 
+    def copy(self):
+        board = Board()
+        board.pieces = self.pieces.copy()
+        board.queens = self.queens.copy()
+        return board
 
+
+def board_diff(curr_board: Board, last_board: Board) -> BoardDiff:
+    diff = BoardDiff([], [], [])
+
+    for kind in (BoardPiece.Kind.RED, BoardPiece.Kind.BLUE):
+        last_positions = {GridPoint(row, col) for row, col in np.argwhere(last_board.pieces == kind)}
+        curr_positions = {GridPoint(row, col) for row, col in np.argwhere(curr_board.pieces == kind)}
+
+        removed = last_positions - curr_positions
+        added = curr_positions - last_positions
+
+        if len(removed) == 1 and len(added) == 1:
+            before = next(iter(removed))
+            after = next(iter(added))
+            diff.movements.append(PieceMovement(before, after))
+        else:
+            for point in removed:
+                diff.removals.append(PieceRemoval(point))
+            for point in added:
+                diff.appearances.append(PieceAppearance(point))
+
+    return diff
+
+
+# Piece solver helper class
+# ------------------------------------------------------------------------ #
 class PieceSolver:
     curr_turn = Board()
     last_turn = Board()
 
+    def get_current_board(self):
+        return self.curr_turn
+
     def update(self, square_solver: SquareSolver):
         results = square_solver.get_results()
-        if results is not None:
-            board_img, rect_matrix, _ = results
-            self.curr_turn.queens.clear()
-            for row, col in np.ndindex((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS)):
-                color = get_color(row, col, board_img, rect_matrix)
-                kind = board_piece_kind_from_color(color)
-                self.curr_turn.pieces[row, col] = kind
-                direction = direction_from_piece_type(kind)
-                if row == 0 and direction == BoardPiece.Direction.UP:
-                    self.curr_turn.queens.add(GridPoint(row, col))
-                if row == BOARD_CELLS_PER_AXIS - 1 and direction == BoardPiece.Direction.DOWN:
-                    self.curr_turn.queens.add(GridPoint(row, col))
-            # TODO: Figure out where the new queens are, based on the last turn and update them on the current board.
-            if np.any(self.curr_turn.pieces != self.last_turn.pieces):
-                self.last_turn.pieces[:] = self.curr_turn.pieces[:]
-                self.last_turn.queens.clear()
-                self.last_turn.queens.update(self.curr_turn.queens)
+        if results is None:
+            return
+        board_img, rect_matrix, _ = results
+        self._process(board_img, rect_matrix)
+
+    def diff(self):
+        return board_diff(self.curr_turn, self.last_turn)
+
+    def _process(self, board_img, rect_matrix):
+        self.curr_turn.queens.clear()
+
+        for row, col in np.ndindex((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS)):
+            color = get_color(row, col, board_img, rect_matrix)
+            kind = board_piece_kind_from_color(color)
+            self.curr_turn.pieces[row, col] = kind
+            direction = direction_from_piece_kind(kind)
+            if row == promotion_row_of(direction):
+                self.curr_turn.queens.add(GridPoint(row, col))
+
+        if len(self.last_turn.queens) > 0:
+            for point in self.last_turn.queens:
+                kind = self.curr_turn.pieces[point.row, point.col]
+                if kind != BoardPiece.Kind.EMPTY and kind == self.last_turn.pieces[point.row, point.col]:
+                    self.curr_turn.queens.add(point)
+            for movement in self.diff().movements:
+                if movement.before in self.last_turn.queens:
+                    self.curr_turn.queens.add(movement.after)
+
+        if np.any(self.curr_turn.pieces != self.last_turn.pieces):
+            self.last_turn.pieces[:] = self.curr_turn.pieces[:]
+            self.last_turn.queens.clear()
+            self.last_turn.queens.update(self.curr_turn.queens)
     

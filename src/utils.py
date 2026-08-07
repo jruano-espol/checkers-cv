@@ -81,6 +81,7 @@ def draw_grid(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
     board_size = BOARD_CELLS_PER_AXIS * CELL_SIZE
     start_x_offset = LOGICAL_WINDOW_W/2 + (LOGICAL_WINDOW_W/2 - board_size)/2
     start_y_offset = 0
+    board = piece_solver.get_current_board()
 
     for row in range(0, BOARD_CELLS_PER_AXIS):
         for col in range(0, BOARD_CELLS_PER_AXIS):
@@ -92,7 +93,7 @@ def draw_grid(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
                 CELL_SIZE)
             sdl3.SDL_SetRenderDrawColorFloat(renderer, square_color, square_color, square_color, 1.0)
             sdl3.SDL_RenderFillRect(renderer, cell_rect)
-            board_piece = piece_solver.curr_turn.at(row, col)
+            board_piece = board.at(row, col)
             if board_piece != None:
                 color = color_from_board_piece_kind(board_piece.kind)
                 center_x = cell_rect.x + CELL_SIZE / 2
