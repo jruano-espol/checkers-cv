@@ -5,19 +5,11 @@ import cv2
 import sdl3
 
 import hand_detector
+from config import *
 from utils import *
 from board_finder import BoardFinder
 from piece_solver import PieceSolver
 from square_solver import SquareSolver
-
-IP_ADDRESS = "192.168.100.12:8080"
-
-WINDOW_TITLE = b"Checkers"
-LOGICAL_WINDOW_W = 640*2
-LOGICAL_WINDOW_H = 480
-URL = f"http://{IP_ADDRESS}/video"
-RECONNECT_INTERVAL_SECONDS = 2.0
-
 
 def main():
     if not sdl3.SDL_Init(sdl3.SDL_INIT_VIDEO):
@@ -101,7 +93,7 @@ def main():
         sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.2, 0.2, 0.2, 1.0)
         sdl3.SDL_RenderLine(renderer, LOGICAL_WINDOW_W/2, 0, LOGICAL_WINDOW_W/2, LOGICAL_WINDOW_H)
 
-        draw_grid(renderer, LOGICAL_WINDOW_W, LOGICAL_WINDOW_H, piece_solver)
+        draw_grid(renderer, piece_solver)
 
         # A line rect that makes it easier to see the boundaries of the screen on a resolution different to the original.
         screen_rect = sdl3.SDL_FRect(0, 0, LOGICAL_WINDOW_W, LOGICAL_WINDOW_H)

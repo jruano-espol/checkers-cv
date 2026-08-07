@@ -7,10 +7,8 @@ import cv2
 import cv2.typing as cv2t
 import sdl3
 
-from piece_solver import PieceSolver, BoardPiece, color_from_board_piece
-
-
-BOARD_CELLS_PER_AXIS = 8
+from config import *
+from piece_solver import PieceSolver, color_from_board_piece_kind
 
 
 def calculate_circle_vertices(side_count: int):
@@ -44,6 +42,31 @@ BOARD_PIECE_VERTICES = calculate_circle_vertices(side_count=BOARD_PIECE_SIDE_COU
 BOARD_PIECE_INDICES = calculate_circle_indices(side_count=BOARD_PIECE_SIDE_COUNT)
 
 
+def draw_crown(renderer: sdl3.SDL_Renderer, x: float, y: float, size: float, color: sdl3.SDL_FColor):
+    def make_vertex(x: float, y: float, color: sdl3.SDL_FColor):
+        return sdl3.SDL_Vertex(
+            position = sdl3.SDL_FPoint(x, y),
+            color = color,
+            tex_coord = sdl3.SDL_FPoint(0.0, 0.0),
+        )
+    vertices = (sdl3.SDL_Vertex * 9)(
+        # left tri
+        make_vertex(x,              y + size * 0.5, color),
+        make_vertex(x - size * 0.5, y + size * 0.5, color),
+        make_vertex(x - size * 0.5, y - size * 0.5, color),
+        # right tri
+        make_vertex(x,              y + size * 0.5, color),
+        make_vertex(x + size * 0.5, y - size * 0.5, color),
+        make_vertex(x + size * 0.5, y + size * 0.5, color),
+        # center tri
+        make_vertex(x,              y - size * 0.5, color),
+        make_vertex(x - size * 0.5, y + size * 0.5, color),
+        make_vertex(x + size * 0.5, y + size * 0.5, color),
+    )
+    sdl3.SDL_SetRenderDrawColorFloat(renderer, color.r, color.g, color.b, color.a)
+    sdl3.SDL_RenderGeometry(renderer, None, vertices, len(vertices), None, 0)
+
+
 def draw_board_piece(renderer: sdl3.SDL_Renderer, center_x: float, center_y: float, radius: float, color: sdl3.SDL_FColor):
     vertices = (sdl3.SDL_Vertex * len(BOARD_PIECE_VERTICES))(*BOARD_PIECE_VERTICES)
     for vertex in vertices:
@@ -54,32 +77,30 @@ def draw_board_piece(renderer: sdl3.SDL_Renderer, center_x: float, center_y: flo
     sdl3.SDL_RenderGeometry(renderer, None, vertices, len(vertices), BOARD_PIECE_INDICES, len(BOARD_PIECE_INDICES))
 
 
-def draw_grid(renderer: sdl3.SDL_Renderer, window_w: int, window_h: int, piece_solver: PieceSolver):
-    cell_size = min(window_w, window_h) / BOARD_CELLS_PER_AXIS
-    board_size = BOARD_CELLS_PER_AXIS * cell_size
-    start_x_offset = window_w/2 + (window_w/2 - board_size)/2
+def draw_grid(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
+    board_size = BOARD_CELLS_PER_AXIS * CELL_SIZE
+    start_x_offset = LOGICAL_WINDOW_W/2 + (LOGICAL_WINDOW_W/2 - board_size)/2
     start_y_offset = 0
 
     for row in range(0, BOARD_CELLS_PER_AXIS):
         for col in range(0, BOARD_CELLS_PER_AXIS):
             square_color = 1.0 if ((row + col) % 2 == 0) else 0.0
             cell_rect = sdl3.SDL_FRect(
-                start_x_offset + col * cell_size,
-                start_y_offset + row * cell_size,
-                cell_size,
-                cell_size)
+                start_x_offset + col * CELL_SIZE,
+                start_y_offset + row * CELL_SIZE,
+                CELL_SIZE,
+                CELL_SIZE)
             sdl3.SDL_SetRenderDrawColorFloat(renderer, square_color, square_color, square_color, 1.0)
             sdl3.SDL_RenderFillRect(renderer, cell_rect)
-            board_piece = piece_solver.board[row, col]
-            if board_piece != BoardPiece.EMPTY:
-                color = color_from_board_piece(board_piece)
-                draw_board_piece(
-                    renderer,
-                    center_x = cell_rect.x + cell_size / 2,
-                    center_y = cell_rect.y + cell_size / 2,
-                    radius = cell_size * 0.4,
-                    color = color,
-                )
+            board_piece = piece_solver.curr_turn.at(row, col)
+            if board_piece != None:
+                color = color_from_board_piece_kind(board_piece.kind)
+                center_x = cell_rect.x + CELL_SIZE / 2
+                center_y = cell_rect.y + CELL_SIZE / 2
+                draw_board_piece(renderer, center_x, center_y, radius = CELL_SIZE * 0.4, color = color)
+                if board_piece.is_queen != 0:
+                    crown_color = sdl3.SDL_FColor(color.r * 0.4, color.g * 0.4, color.b * 0.4, 1.0)
+                    draw_crown(renderer, center_x, center_y, size=CELL_SIZE * 0.4, color=crown_color)
 
     board_rect = sdl3.SDL_FRect(start_x_offset, start_y_offset, board_size, board_size)
     sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.2, 0.2, 0.2, 1.0)
