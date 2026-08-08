@@ -85,7 +85,7 @@ def draw_grid(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
 
     for row in range(0, BOARD_CELLS_PER_AXIS):
         for col in range(0, BOARD_CELLS_PER_AXIS):
-            square_color = 1.0 if ((row + col) % 2 == 0) else 0.0
+            square_color = 1.0 if ((row + col) & 1 == 0) else 0.0
             cell_rect = sdl3.SDL_FRect(
                 start_x_offset + col * CELL_SIZE,
                 start_y_offset + row * CELL_SIZE,

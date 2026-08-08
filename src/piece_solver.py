@@ -1,5 +1,4 @@
 from dataclasses import dataclass
-import pprint
 
 import sdl3
 import cv2
@@ -17,6 +16,10 @@ from square_solver import SquareSolver, get_rect_center
 class GridPoint:
     row: int
     col: int
+
+    # This checks that the piece is in a black spot on the grid.
+    def is_on_black_square(self):
+        return (self.row + self.col) & 1 == 1
 
 
 # Piece Events
@@ -48,6 +51,20 @@ class BoardDiff:
     removals: list[PieceRemoval]
     movements: list[PieceMovement]
 
+    def is_only_appearances(self):
+        return len(self.appearances) > 0 and len(self.removals) == 0 and len(self.movements) == 0
+
+    def are_appearances_on_black_squares(self):
+        for appearance in self.appearances:
+            if not appearance.point.is_on_black_square():
+                return False
+        return True
+
+    def are_movements_on_black_squares(self):
+        for movement in self.movements:
+            if not movement.after.is_on_black_square():
+                return False
+        return True
 
 # Piece data structure
 # ------------------------------------------------------------------------ #
@@ -156,6 +173,28 @@ def board_diff(curr_board: Board, last_board: Board) -> BoardDiff:
     return diff
 
 
+def is_turn_valid(diff: BoardDiff, curr_board: Board, last_board: Board) -> bool:
+    # This should happen when the game starts, so it must be valid.
+    if diff.is_only_appearances():
+        return diff.are_appearances_on_black_squares()
+
+    # After the game has started any piece just randomly appearing is invalid.
+    if len(diff.appearances) > 0:
+        return False
+
+    # Multiple kills happen in sequence in separate turns.
+    # Capturing more than one enemy piece in a single turn is invalid.
+    if len(diff.removals) > 1:
+        return False
+
+    # Pieces can't be moved to white squares.
+    if not diff.are_movements_on_black_squares():
+        return False
+
+    # TODO: Implement all of the missing cases.
+    return True
+
+
 # Piece solver helper class
 # ------------------------------------------------------------------------ #
 class PieceSolver:
@@ -186,16 +225,24 @@ class PieceSolver:
             if row == promotion_row_of(direction):
                 self.curr_turn.queens.add(GridPoint(row, col))
 
+        # Making sure to only calculate this once (it might be expensive).
+        diff: BoardDiff|None = None
+
         if len(self.last_turn.queens) > 0:
             for point in self.last_turn.queens:
                 kind = self.curr_turn.pieces[point.row, point.col]
                 if kind != BoardPiece.Kind.EMPTY and kind == self.last_turn.pieces[point.row, point.col]:
                     self.curr_turn.queens.add(point)
-            for movement in self.diff().movements:
+            diff = self.diff()
+            for movement in diff.movements:
                 if movement.before in self.last_turn.queens:
                     self.curr_turn.queens.add(movement.after)
 
         if np.any(self.curr_turn.pieces != self.last_turn.pieces):
+            if diff is None:
+                diff = self.diff()
+            is_valid = is_turn_valid(diff, self.curr_turn, self.last_turn)
+            print('valid turn' if is_valid else 'invalid turn')
             self.last_turn.pieces[:] = self.curr_turn.pieces[:]
             self.last_turn.queens.clear()
             self.last_turn.queens.update(self.curr_turn.queens)
