@@ -113,7 +113,7 @@ class SquareSolver:
                 rect = cv2.boundingRect(contour)
                 square_rects.append(rect)
 
-        if len(square_rects) < BOARD_CELLS_PER_AXIS * 2:
+        if len(square_rects) < BOARD_CELLS_PER_AXIS * 4:
             return self._failed_processing()
 
         rect_matrix = np.empty((BOARD_CELLS_PER_AXIS, BOARD_CELLS_PER_AXIS, 4), dtype=np.int32)

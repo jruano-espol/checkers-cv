@@ -19,6 +19,7 @@ def main():
     window = sdl3.SDL_CreateWindow(WINDOW_TITLE, LOGICAL_WINDOW_W, LOGICAL_WINDOW_H, sdl3.SDL_WINDOW_RESIZABLE)
     renderer = sdl3.SDL_CreateRenderer(window, None)
     sdl3.SDL_SetRenderLogicalPresentation(renderer, LOGICAL_WINDOW_W, LOGICAL_WINDOW_H, sdl3.SDL_LOGICAL_PRESENTATION_LETTERBOX)
+    sdl3.SDL_SetRenderDrawBlendMode(renderer, sdl3.SDL_BLENDMODE_BLEND)
 
     first_frame_width: int = 0
     first_frame_height: int = 0
@@ -76,24 +77,17 @@ def main():
             sdl3.SDL_RenderTexture(renderer, video_texture, None, video_destination_rect)
 
         if video_capture == None:
-            scale = 2
             text = b"Trying to connect..." if connector.connecting else b"Disconnected"
-            box_rect = sdl3.SDL_FRect(0, 0, len(text) * 8 * scale, 8 * scale)
-            box_rect.x = (LOGICAL_WINDOW_W/2 - box_rect.w)/2
-            box_rect.y = (LOGICAL_WINDOW_H   - box_rect.h)/2
-            sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.2, 0.2, 0.2, 1.0)
-            sdl3.SDL_RenderFillRect(renderer, box_rect)
-
-            sdl3.SDL_SetRenderDrawColorFloat(renderer, 1.0, 1.0, 1.0, 1.0)
-            sdl3.SDL_SetRenderScale(renderer, scale, scale)
-            sdl3.SDL_RenderDebugText(renderer, box_rect.x / scale, box_rect.y / scale, text)
-            sdl3.SDL_SetRenderScale(renderer, 1.0, 1.0)
+            draw_text(renderer, 0, 0, text,
+                      scale=3, fg_color=WHITE, bg_color=DARK_GRAY, center_horizontal=True, center_vertical=True)
 
         # The middle line that separates both halves.
         sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.2, 0.2, 0.2, 1.0)
         sdl3.SDL_RenderLine(renderer, LOGICAL_WINDOW_W/2, 0, LOGICAL_WINDOW_W/2, LOGICAL_WINDOW_H)
 
-        draw_grid(renderer, piece_solver)
+        if video_capture != None:
+            draw_LHS_ui(renderer, piece_solver)
+        draw_RHS_ui(renderer, piece_solver)
 
         # A line rect that makes it easier to see the boundaries of the screen on a resolution different to the original.
         screen_rect = sdl3.SDL_FRect(0, 0, LOGICAL_WINDOW_W, LOGICAL_WINDOW_H)

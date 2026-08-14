@@ -8,7 +8,45 @@ import cv2.typing as cv2t
 import sdl3
 
 from config import *
-from piece_solver import PieceSolver, color_from_board_piece_kind
+from piece_solver import PieceSolver, PlayerTurn, GameState, PieceMovement, GridPoint, BoardPiece, Board, color_from_board_piece_kind, board_piece_kind_from_turn
+
+
+DEBUG_FONT_W, DEBUG_FONT_H = 8, 8
+BLACK = sdl3.SDL_FColor(0, 0, 0, 1)
+WHITE = sdl3.SDL_FColor(1, 1, 1, 1)
+DARK_GRAY = sdl3.SDL_FColor(0.2, 0.2, 0.2, 0.8)
+
+
+def set_render_draw_color_f32(renderer: sdl3.SDL_Renderer, color: sdl3.SDL_FColor):
+    sdl3.SDL_SetRenderDrawColorFloat(renderer, color.r, color.g, color.b, color.a)
+    
+
+def draw_text(renderer: sdl3.SDL_Renderer, x: float, y: float, text: str|bytes, **kwargs):
+    assert {"scale", "fg_color", "bg_color"} <= kwargs.keys()
+    scale = kwargs["scale"]; assert type(scale) in [int, float]
+    fg_color = kwargs["fg_color"]; assert type(fg_color) == sdl3.SDL_FColor
+    bg_color = kwargs["bg_color"]; assert type(bg_color) == sdl3.SDL_FColor
+    center_horizontal = kwargs["center_horizontal"] if "center_horizontal" in kwargs else False; assert type(center_horizontal) == bool
+    center_vertical = kwargs["center_vertical"] if "center_vertical" in kwargs else False; assert type(center_vertical) == bool
+
+    box_rect = sdl3.SDL_FRect(
+        x * DEBUG_FONT_W * scale,
+        y * DEBUG_FONT_H * scale,
+        len(text) * DEBUG_FONT_W * scale,
+        1 * DEBUG_FONT_H * scale)
+    if center_horizontal:
+        box_rect.x = (LOGICAL_WINDOW_W/2 - box_rect.w)/2
+    if center_vertical:
+        box_rect.y = (LOGICAL_WINDOW_H   - box_rect.h)/2
+    set_render_draw_color_f32(renderer, bg_color)
+    sdl3.SDL_RenderFillRect(renderer, box_rect)
+    
+    if type(text) == str:
+        text = text.encode()
+    sdl3.SDL_SetRenderScale(renderer, scale, scale)
+    set_render_draw_color_f32(renderer, fg_color)
+    sdl3.SDL_RenderDebugText(renderer, box_rect.x / scale, box_rect.y / scale, text)
+    sdl3.SDL_SetRenderScale(renderer, 1.0, 1.0)
 
 
 def calculate_circle_vertices(side_count: int):
@@ -63,7 +101,7 @@ def draw_crown(renderer: sdl3.SDL_Renderer, x: float, y: float, size: float, col
         make_vertex(x - size * 0.5, y + size * 0.5, color),
         make_vertex(x + size * 0.5, y + size * 0.5, color),
     )
-    sdl3.SDL_SetRenderDrawColorFloat(renderer, color.r, color.g, color.b, color.a)
+    set_render_draw_color_f32(renderer, color)
     sdl3.SDL_RenderGeometry(renderer, None, vertices, len(vertices), None, 0)
 
 
@@ -73,35 +111,94 @@ def draw_board_piece(renderer: sdl3.SDL_Renderer, center_x: float, center_y: flo
         vertex.position.x = center_x + radius * vertex.position.x
         vertex.position.y = center_y + radius * vertex.position.y
         vertex.color = color
-    sdl3.SDL_SetRenderDrawColorFloat(renderer, color.r, color.g, color.b, color.a)
+    set_render_draw_color_f32(renderer, color)
     sdl3.SDL_RenderGeometry(renderer, None, vertices, len(vertices), BOARD_PIECE_INDICES, len(BOARD_PIECE_INDICES))
 
 
-def draw_grid(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
+def split_sentence(text: bytes|str, words_per_sentence: int) -> list[bytes]:
+    if type(text) == str:
+        text = text.encode()
+    words = text.split(b' ')
+    sentences = []
+    current = []
+    for i, word in enumerate(words):
+        if i != 0 and i % words_per_sentence == 0:
+            sentences.append(b' '.join(current))
+            current.clear()
+        current.append(word)
+    if len(current) > 0:
+        sentences.append(b' '.join(current))
+    return sentences
+
+
+def draw_LHS_ui(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
+    match piece_solver.game_state:
+        case GameState.IN_PROGRESS:
+            turn = piece_solver.player_turn
+            color = color_from_board_piece_kind(board_piece_kind_from_turn(turn))
+            draw_text(renderer, 0, 1, f"Turn: {PlayerTurn.name(turn)}",
+                      scale=3, fg_color=color, bg_color=DARK_GRAY, center_horizontal=True)
+        case GameState.INVALID_TURN:
+            red = color_from_board_piece_kind(BoardPiece.Kind.RED)
+            color = WHITE; row = 2; scale  = 3
+            draw_text(renderer, 0, row, b"Invalid turn:", scale=scale, fg_color=red, bg_color=DARK_GRAY, center_horizontal=True); row += 1
+            for text in split_sentence(piece_solver.invalid_reason, 4):
+                draw_text(renderer, 0, row, text, scale=scale, fg_color=color, bg_color=DARK_GRAY, center_horizontal=True); row += 1
+            row += 2
+            for text in split_sentence(b"Go back to the previous valid state of the board", 4):
+                draw_text(renderer, 0, row, text, scale=scale, fg_color=color, bg_color=DARK_GRAY, center_horizontal=True); row += 1
+        case GameState.RED_WON:
+            color = color_from_board_piece_kind(BoardPiece.Kind.RED)
+            draw_text(renderer, 0, 0, b"The Red player won!",
+                      scale=3, fg_color=color, bg_color=DARK_GRAY, center_horizontal=True, center_vertical=True)
+        case GameState.BLUE_WON:
+            color = color_from_board_piece_kind(BoardPiece.Kind.BLUE)
+            draw_text(renderer, 0, 0, b"The Blue player won!",
+                      scale=3, fg_color=color, bg_color=DARK_GRAY, center_horizontal=True, center_vertical=True)
+
+
+def draw_RHS_ui(renderer: sdl3.SDL_Renderer, piece_solver: PieceSolver):
+    if piece_solver.game_state == GameState.INVALID_TURN:
+        draw_board(renderer, piece_solver.last_turn, [])
+    else:
+        draw_board(renderer, piece_solver.curr_turn, piece_solver.available_captures)
+
+
+def draw_board(renderer: sdl3.SDL_Renderer, board: Board, available_captures: list[PieceMovement]):
     board_size = BOARD_CELLS_PER_AXIS * CELL_SIZE
     start_x_offset = LOGICAL_WINDOW_W/2 + (LOGICAL_WINDOW_W/2 - board_size)/2
     start_y_offset = 0
-    board = piece_solver.get_current_board()
 
     for row in range(0, BOARD_CELLS_PER_AXIS):
         for col in range(0, BOARD_CELLS_PER_AXIS):
-            square_color = 1.0 if ((row + col) & 1 == 0) else 0.0
+            point = GridPoint(row, col)
+            square_color = WHITE if ((row + col) & 1 == 0) else BLACK
             cell_rect = sdl3.SDL_FRect(
                 start_x_offset + col * CELL_SIZE,
                 start_y_offset + row * CELL_SIZE,
                 CELL_SIZE,
                 CELL_SIZE)
-            sdl3.SDL_SetRenderDrawColorFloat(renderer, square_color, square_color, square_color, 1.0)
+
+            set_render_draw_color_f32(renderer, square_color)
             sdl3.SDL_RenderFillRect(renderer, cell_rect)
-            board_piece = board.at(row, col)
-            if board_piece != None:
-                color = color_from_board_piece_kind(board_piece.kind)
-                center_x = cell_rect.x + CELL_SIZE / 2
-                center_y = cell_rect.y + CELL_SIZE / 2
-                draw_board_piece(renderer, center_x, center_y, radius = CELL_SIZE * 0.4, color = color)
-                if board_piece.is_queen != 0:
-                    crown_color = sdl3.SDL_FColor(color.r * 0.4, color.g * 0.4, color.b * 0.4, 1.0)
-                    draw_crown(renderer, center_x, center_y, size=CELL_SIZE * 0.4, color=crown_color)
+
+            capture_alpha = int(0.3 * 255)
+            if any(move.before == point for move in available_captures):
+                sdl3.SDL_SetRenderDrawColor(renderer, 140, 252, 136, capture_alpha)
+                sdl3.SDL_RenderFillRect(renderer, cell_rect)
+            elif any(move.after == point for move in available_captures):
+                sdl3.SDL_SetRenderDrawColor(renderer, 114, 244, 244, capture_alpha)
+                sdl3.SDL_RenderFillRect(renderer, cell_rect)
+
+            kind = board.pieces[row, col]
+            color = color_from_board_piece_kind(kind)
+            center_x = cell_rect.x + CELL_SIZE / 2
+            center_y = cell_rect.y + CELL_SIZE / 2
+            if kind != BoardPiece.Kind.EMPTY:
+                draw_board_piece(renderer, center_x, center_y, radius=CELL_SIZE * 0.4, color=color)
+            if point in board.queens:
+                crown_color = sdl3.SDL_FColor(color.r * 0.4, color.g * 0.4, color.b * 0.4, 1.0)
+                draw_crown(renderer, center_x, center_y, size=CELL_SIZE * 0.4, color=crown_color)
 
     board_rect = sdl3.SDL_FRect(start_x_offset, start_y_offset, board_size, board_size)
     sdl3.SDL_SetRenderDrawColorFloat(renderer, 0.2, 0.2, 0.2, 1.0)

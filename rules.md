@@ -28,3 +28,6 @@
         - Capture forward.
         - Capture backward.
     - They can only move one square at a time.
+
+6. Winning condition
+    - The game ends when one player captures all opponent pieces, or leaves them with no legal move
